@@ -170,6 +170,7 @@ def test_publication_reconciles_timeout_without_repeating_remote_write(identitie
     client.force_authenticate(editor)
     proposal_id = submit(client, uuid4()).json()["id"]
     review_url = reverse("approve", args=[proposal_id])
+    next_proposal_id = submit(client, uuid4(), abstract="Outra versão").json()["id"]
 
     client.force_authenticate(viewer)
     assert client.get(reverse("proposal", args=[proposal_id])).status_code == 404
@@ -184,9 +185,13 @@ def test_publication_reconciles_timeout_without_repeating_remote_write(identitie
     assert approval.json()["publication"] == "queued"
     assert client.post(review_url, {}, format="json").status_code == 409
 
+    assert client.post(reverse("approve", args=[next_proposal_id]), {}, format="json").status_code == 200
     geonode.timeout_after_write = True
     assert publish(proposal_id) == Proposal.Publication.UNCERTAIN
+    assert publish(next_proposal_id) is None
+    assert Proposal.objects.get(pk=next_proposal_id).publication == "queued"
     assert publish(proposal_id, reconcile=True) == Proposal.Publication.PUBLISHED
+    assert publish(next_proposal_id) == Proposal.Publication.CONFLICT
     assert geonode.writes == [(10, SOURCE_METADATA | {"abstract": "Resumo proposto"}, '"etag"')]
     assert Proposal.objects.get(pk=proposal_id).publication == "published"
     updates = UsageEvent.objects.filter(
