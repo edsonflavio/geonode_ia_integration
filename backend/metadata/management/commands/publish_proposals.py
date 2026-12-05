@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from metadata.models import Proposal
-from metadata.services.publication import publish
+from metadata.services.publication import publish, unresolved_publications
 
 
 class Command(BaseCommand):
@@ -23,7 +23,9 @@ class Command(BaseCommand):
             return
         if limit < 1:
             raise CommandError("Informe um limite positivo.")
-        queued = Proposal.objects.filter(publication=Proposal.Publication.QUEUED)
+        queued = Proposal.objects.filter(publication=Proposal.Publication.QUEUED).exclude(
+            dataset_id__in=unresolved_publications().values("dataset_id"),
+        )
         for pk in list(queued.order_by("created_at").values_list("pk", flat=True)[:limit]):
             result = publish(pk)
             if result:

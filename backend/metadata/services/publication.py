@@ -13,6 +13,11 @@ from metadata.services.workflow import audit
 from usage.services import record
 
 State = Proposal.Publication
+UNRESOLVED = (State.APPLYING, State.UNCERTAIN)
+
+
+def unresolved_publications():
+    return Proposal.objects.filter(publication__in=UNRESOLVED)
 
 
 @contextmanager
@@ -48,10 +53,12 @@ def publish(proposal_id, *, reconcile=False, retry_failed=False):
             return
         proposal.refresh_from_db()
         if reconcile:
-            states = {State.UNCERTAIN, State.APPLYING}
+            states = UNRESOLVED
         else:
             states = {State.FAILED} if retry_failed else {State.QUEUED}
         if proposal.publication not in states:
+            return
+        if not reconcile and unresolved_publications().filter(dataset_id=proposal.dataset_id).exists():
             return
         expected = proposal.original | proposal.changes
         sent = reconcile

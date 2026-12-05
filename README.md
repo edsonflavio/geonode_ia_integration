@@ -57,7 +57,7 @@ Para consultar o GeoNode após interrupção ou resultado incerto, substitua `UU
 uv run --env-file .env python manage.py publish_proposals --reconcile UUID_DA_PROPOSTA
 ```
 
-O comando de reconciliação consulta o estado remoto. Depois de corrigir uma falha anterior ao envio, use `--retry-failed UUID_DA_PROPOSTA`. Esse modo aceita apenas propostas em estado `failed` e verifica a versão remota antes de publicar. No painel, use o identificador de correlação para localizar o evento da decisão e o resultado da tarefa de publicação. Os eventos registram listagens, criações, alterações e exclusões onde essas operações existem. Para revisar a retenção, conte os eventos vencidos com `manage.py prune_usage --days 90` e aplique com `--apply` após definir o prazo da organização.
+O comando de reconciliação consulta o estado remoto. Enquanto houver uma publicação em estado incerto ou interrompida para um dataset, a fila aguarda a resolução antes de publicar outra proposta para esse dataset. Depois de corrigir uma falha anterior ao envio, use `--retry-failed UUID_DA_PROPOSTA`. Esse modo aceita apenas propostas em estado `failed` e verifica a versão remota antes de publicar. No painel, use o identificador de correlação para localizar o evento da decisão e o resultado da tarefa de publicação. Os eventos registram listagens, criações, alterações e exclusões onde essas operações existem. Para revisar a retenção, conte os eventos vencidos com `manage.py prune_usage --days 90` e aplique com `--apply` após definir o prazo da organização.
 
 ### Consultar os commits deste workspace
 
