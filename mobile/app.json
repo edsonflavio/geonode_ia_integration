@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Cliente GeoNode",
+    "slug": "cliente-geonode",
+    "scheme": "cliente-geonode",
+    "version": "0.1.0",
+    "platforms": ["android", "ios"],
+    "plugins": ["expo-router", "expo-secure-store"],
+    "android": {"package": "org.geonode.cliente"},
+    "ios": {"bundleIdentifier": "org.geonode.cliente"}
+  }
+}
