@@ -220,24 +220,27 @@ def test_admin_rejection_records_update_and_keeps_remote_metadata(client, identi
 
 
 def test_logging_in_and_revoking_refresh_records_create_and_delete(django_user_model):
-    django_user_model.objects.create_user(username="editor", password="senha-de-teste")
+    user = django_user_model.objects.create_user(username="editor", password="senha-de-teste")
     client = APIClient()
     login = client.post(reverse("login"), {
         "username": "editor", "password": "senha-de-teste",
     }, format="json")
     assert login.status_code == 200
     assert event(login).action == "create"
+    assert event(login).actor_id == user.pk
 
     refresh = login.json()["refresh"]
     rotation = client.post(reverse("refresh"), {"refresh": refresh}, format="json")
     assert rotation.status_code == 200
     assert event(rotation).action == "update"
+    assert event(rotation).actor_id == user.pk
     assert client.post(reverse("refresh"), {"refresh": refresh}, format="json").status_code == 401
 
     refresh = rotation.json()["refresh"]
     logout = client.post(reverse("logout"), {"refresh": refresh}, format="json")
     assert logout.status_code == 200
     assert event(logout).action == "delete"
+    assert event(logout).actor_id == user.pk
     assert event(logout).result == "success"
     assert client.post(reverse("refresh"), {"refresh": refresh}, format="json").status_code == 401
 
