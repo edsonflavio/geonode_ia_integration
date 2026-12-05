@@ -1,0 +1,41 @@
+# GeoNode IA Integration - Requirements
+# =====================================
+
+# Core Dependencies
+requests>=2.31.0
+python-dotenv>=1.0.0
+
+# AI Providers
+anthropic>=0.32.0          # Claude API
+openai>=1.40.0             # OpenAI API (GPT-4, etc)
+
+# Data Handling & Validation
+pydantic>=2.0.0            # Data validation
+jsonschema>=4.20.0         # JSON schema validation
+
+# Database & ORM (Optional - for persistent storage)
+sqlalchemy>=2.0.0
+psycopg2-binary>=2.9.0     # PostgreSQL driver
+
+# Async/Background Tasks (Optional - for production)
+celery>=5.3.0
+redis>=5.0.0
+
+# Logging & Monitoring (Optional)
+python-json-logger>=2.0.0
+sentry-sdk>=1.40.0
+
+# Testing
+pytest>=7.4.0
+pytest-cov>=4.1.0
+responses>=0.24.0          # Mock HTTP responses
+
+# Development
+black>=23.0.0              # Code formatter
+flake8>=6.1.0              # Code linter
+mypy>=1.7.0                # Type checking
+pylint>=3.0.0              # Code analysis
+
+# Documentation
+sphinx>=7.2.0
+sphinx-rtd-theme>=2.0.0
