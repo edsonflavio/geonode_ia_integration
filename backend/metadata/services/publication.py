@@ -41,13 +41,16 @@ def save_result(proposal, result):
     )
 
 
-def publish(proposal_id, *, reconcile=False):
+def publish(proposal_id, *, reconcile=False, retry_failed=False):
     proposal = Proposal.objects.get(pk=proposal_id)
     with publication_lock(proposal.dataset_id) as acquired:
         if not acquired:
             return
         proposal.refresh_from_db()
-        states = {State.UNCERTAIN, State.APPLYING} if reconcile else {State.QUEUED}
+        if reconcile:
+            states = {State.UNCERTAIN, State.APPLYING}
+        else:
+            states = {State.FAILED} if retry_failed else {State.QUEUED}
         if proposal.publication not in states:
             return
         expected = proposal.original | proposal.changes

@@ -8,13 +8,15 @@ class Command(BaseCommand):
     help = "Processa a fila ou reconcilia uma publicação pelo ID."
 
     def add_arguments(self, parser):
-        parser.add_argument("--reconcile")
+        individual = parser.add_mutually_exclusive_group()
+        individual.add_argument("--reconcile")
+        individual.add_argument("--retry-failed")
         parser.add_argument("--limit", type=int, default=20)
 
-    def handle(self, *, reconcile, limit, **options):
-        if reconcile:
+    def handle(self, *, reconcile, retry_failed, limit, **options):
+        if proposal_id := reconcile or retry_failed:
             try:
-                result = publish(reconcile, reconcile=True)
+                result = publish(proposal_id, reconcile=bool(reconcile), retry_failed=bool(retry_failed))
             except (Proposal.DoesNotExist, ValueError) as exc:
                 raise CommandError("Proposta inválida ou inexistente.") from exc
             self.stdout.write(str(result or "sem alteração"))

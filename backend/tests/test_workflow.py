@@ -229,6 +229,12 @@ def test_logging_in_and_revoking_refresh_records_create_and_delete(django_user_m
     assert event(login).action == "create"
 
     refresh = login.json()["refresh"]
+    rotation = client.post(reverse("refresh"), {"refresh": refresh}, format="json")
+    assert rotation.status_code == 200
+    assert event(rotation).action == "update"
+    assert client.post(reverse("refresh"), {"refresh": refresh}, format="json").status_code == 401
+
+    refresh = rotation.json()["refresh"]
     logout = client.post(reverse("logout"), {"refresh": refresh}, format="json")
     assert logout.status_code == 200
     assert event(logout).action == "delete"
@@ -304,3 +310,21 @@ def test_one_decision_is_committed_when_two_curators_race(identities, geonode):
     assert UsageEvent.objects.filter(
         source="api", action="update", resource_id=proposal_id, result="success",
     ).count() == 1
+
+
+def test_publication_detects_external_edit_before_sending_patch(identities, geonode):
+    editor, curator, _ = identities
+    client = APIClient()
+    client.force_authenticate(editor)
+    proposal_id = submit(client, uuid4()).json()["id"]
+    client.force_authenticate(curator)
+    approval = client.post(reverse("approve", args=[proposal_id]), {}, format="json")
+    assert approval.status_code == 200
+
+    geonode.rows[10] = dataset(abstract="Alteração feita diretamente no GeoNode")
+    assert publish(proposal_id) == Proposal.Publication.CONFLICT
+    assert geonode.writes == []
+    assert UsageEvent.objects.filter(
+        source="worker", action="update", result="conflict",
+        correlation_id=event(approval).correlation_id,
+    ).exists()

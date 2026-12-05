@@ -1,5 +1,80 @@
 # GeoNode IA Integration System
 
+## Cliente GeoNode para Android e iOS
+
+O cliente móvel em `mobile/` usa a API Django em `backend/`. O GeoNode mantém os metadados publicados. O PostgreSQL armazena permissões locais, propostas, decisões, estados de publicação e eventos de uso. Consulte o [planejamento](planning.md) para os critérios de aceite.
+
+### Iniciar o backend
+
+Use Python 3.10, [uv](https://docs.astral.sh/uv/getting-started/installation/) e PostgreSQL 14 ou superior. Crie um banco `geonode_client` e um usuário com permissão para criar as tabelas do aplicativo. Abaixo, `createuser` e `createdb` devem ser executados com uma conta autorizada a provisionar o banco.
+
+```bash
+createuser --pwprompt geonode_client
+createdb --owner=geonode_client geonode_client
+cd backend
+cp .env.example .env
+```
+
+Preencha `.env` com uma chave Django exclusiva, as credenciais do PostgreSQL e a URL do GeoNode. Configure `GEONODE_API_TOKEN` ou `GEONODE_USERNAME` e `GEONODE_PASSWORD`. Defina `GEONODE_CATEGORIES` com os identificadores de categoria separados por vírgula. Mantenha `GEONODE_ENABLE_WRITES=0` até verificar a escrita em um dataset de teste. Para habilitar sugestões, configure `AI_PROVIDER` como `openai` ou `claude`, indique `AI_MODEL` e defina a chave correspondente.
+
+```bash
+uv sync
+uv run --env-file .env python manage.py migrate
+uv run --env-file .env python manage.py createsuperuser
+uv run --env-file .env python manage.py runserver 0.0.0.0:8000
+```
+
+O `uv sync` prepara `backend/.venv` e resolve as dependências. Use `uv sync --locked` quando o arquivo `uv.lock` estiver disponível. O painel está em `/admin/` e o esquema da API em `/api/v1/schema/`. Para exportar e validar o esquema localmente, execute `uv run --env-file .env python manage.py spectacular --file schema.yaml --validate`.
+
+### Configurar acessos e iniciar o app
+
+No painel, atribua os grupos criados pelas migrações. Cadastre uma concessão com o ID GeoNode de cada dataset e o usuário ou grupo que pode consultá-lo. A concessão autoriza o acesso no aplicativo e o GeoNode limita o acesso da conta de serviço. Cadastre concessões após verificar as permissões efetivas no GeoNode e mantenha-as sincronizadas com as revogações na origem. Esta versão aplica a concessão local a cada requisição e usa uma conta de serviço na conexão com o GeoNode. A sincronização automática das permissões por usuário depende da instância de homologação. Para propor alterações, use o grupo `Editor` e uma concessão com permissão de edição. Para revisar no painel, associe o grupo `Curator`, marque o usuário como membro da equipe e habilite a revisão na concessão do dataset. Superusuários e membros da equipe com permissão para visualizar eventos de uso podem consultá-los no painel.
+
+O app usa Node.js 24 e Expo SDK 54.
+
+```bash
+cd mobile
+cp .env.example .env
+npm install
+```
+
+Defina `EXPO_PUBLIC_API_URL` no arquivo `mobile/.env`. No emulador Android, use `http://10.0.2.2:8000/api/v1`. No simulador iOS, use `http://127.0.0.1:8000/api/v1`. Em um aparelho físico, use um endereço acessível a partir dele e inclua esse host em `DJANGO_ALLOWED_HOSTS`. Use HTTPS fora do desenvolvimento local. Quando o `package-lock.json` estiver disponível, use `npm ci` para instalar a resolução registrada. Execute `npx expo start` após configurar a URL.
+
+Para gerar os tipos TypeScript, exporte o esquema para `backend/schema.yaml` e execute `npm run generate:api` em `mobile/`.
+
+### Publicar, reconciliar e verificar eventos
+
+No app, um editor envia a proposta e acompanha a decisão. No painel, um curador abre a proposta e escolhe **Revisar proposta**. Uma aprovação entra na fila. Execute a fila periodicamente em um processo separado, com as mesmas configurações do backend.
+
+```bash
+cd backend
+uv run --env-file .env python manage.py publish_proposals --limit 20
+```
+
+Para consultar o GeoNode após interrupção ou resultado incerto, substitua `UUID_DA_PROPOSTA` pelo identificador da proposta.
+
+```bash
+uv run --env-file .env python manage.py publish_proposals --reconcile UUID_DA_PROPOSTA
+```
+
+O comando de reconciliação consulta o estado remoto. Depois de corrigir uma falha anterior ao envio, use `--retry-failed UUID_DA_PROPOSTA`. Esse modo aceita apenas propostas em estado `failed` e verifica a versão remota antes de publicar. No painel, use o identificador de correlação para localizar o evento da decisão e o resultado da tarefa de publicação. Os eventos registram listagens, criações, alterações e exclusões onde essas operações existem. Para revisar a retenção, conte os eventos vencidos com `manage.py prune_usage --days 90` e aplique com `--apply` após definir o prazo da organização.
+
+### Consultar os commits deste workspace
+
+A sessão disponibilizou `.git` em um ponto de montagem somente leitura. A cópia de trabalho está versionada em `.project-git`. Para consultar o histórico nesta sessão, execute na raiz:
+
+```bash
+git --git-dir=.project-git --work-tree=. log --oneline
+```
+
+### Homologar
+
+1. Configure um GeoNode de homologação e use datasets descartáveis. Confirme autenticação, paginação, IDs de categoria, campos aceitos em `PATCH` e suporte a `ETag` forte para precondição de escrita.
+2. Compare o catálogo e o acesso direto com contas que tenham concessões distintas. Teste proposta repetida, revisão recusada e aprovação.
+3. Habilite a escrita em homologação. Processe a fila e confirme os estados no GeoNode e no app. Repita após uma interrupção e use o comando de reconciliação.
+4. Verifique no painel os eventos de lista vazia, solicitação recusada, envio, renovação, encerramento de sessão e publicação. Teste o app em Android e iOS, inclusive com sessão expirada e perda de conexão durante a edição.
+5. Em um PostgreSQL de testes, com um usuário autorizado a criar o banco de teste, execute `uv run --env-file .env pytest` no diretório `backend/`.
+
 ## Índice Completo
 
 **Maio de 2025**
