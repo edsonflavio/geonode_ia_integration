@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -24,7 +26,7 @@ class LoginView(LoggedOperation, TokenObtainPairView):
 
 class RefreshOwner:
     def post(self, request, *args, **kwargs):
-        raw_token = request.data.get("refresh")
+        raw_token = request.data.get("refresh") if isinstance(request.data, Mapping) else None
         if isinstance(raw_token, str):
             try:
                 token = RefreshToken(raw_token)

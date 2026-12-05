@@ -72,7 +72,11 @@ class LoggedOperation:
 def admin_operation(request, view):
     match = request.resolver_match
     model_admin = getattr(view, "model_admin", None)
-    if match.namespace != "admin" or model_admin is None:
+    if match.namespace != "admin":
+        return None
+    if request.method == "POST" and match.url_name in {"login", "logout"}:
+        return "create" if match.url_name == "login" else "delete"
+    if model_admin is None:
         return None
     operation = match.url_name.rsplit("_", 1)[-1]
     if request.method == "GET" and operation == "changelist":
@@ -87,12 +91,17 @@ def admin_operation(request, view):
     return None
 
 
+def admin_resource(view):
+    model_admin = getattr(view, "model_admin", None)
+    return model_admin.model._meta.label_lower if model_admin else "session"
+
+
 def log_csrf_failure(request, reason=""):
     match = request.resolver_match
     if match and (action := admin_operation(request, match.func)):
         record(
             user=request.user, source="admin", action=action,
-            resource=match.func.model_admin.model._meta.label_lower,
+            resource=admin_resource(match.func),
             resource_id=match.kwargs.get("object_id") or match.kwargs.get("pk"),
             result="denied", status_code=403, correlation_id=uuid4(),
         )
@@ -112,13 +121,13 @@ class AdminUsageMiddleware:
         action = admin_operation(request, view)
         if not action:
             return None
-        model_admin = view.model_admin
+        initial_actor_id = request.user.pk
         correlation = request.usage_correlation_id = uuid4()
 
         def write(status, result):
             record(
-                user=request.user, source="admin", action=action,
-                resource=model_admin.model._meta.label_lower,
+                user=request.user, actor_id=initial_actor_id, source="admin", action=action,
+                resource=admin_resource(view),
                 resource_id=kwargs.get("object_id") or kwargs.get("pk"), result=result,
                 status_code=status, correlation_id=correlation,
             )
@@ -130,7 +139,11 @@ class AdminUsageMiddleware:
                 result = outcome(status)
                 if status == 302 and str(response.get("Location", "")).startswith("/admin/login/"):
                     result = "denied"
-                elif isinstance(response, SimpleTemplateResponse) and request.method == "POST" and status < 400:
+                elif (
+                    isinstance(response, SimpleTemplateResponse)
+                    and request.method == "POST" and status < 400
+                    and request.resolver_match.url_name != "logout"
+                ):
                     result = "invalid"
                 if result == "success":
                     write(status, result)
