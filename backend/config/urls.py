@@ -1,8 +1,10 @@
 from django.contrib import admin
 from django.urls import include, path
+
 from drf_spectacular.views import SpectacularAPIView
 
 from config.auth import LoginView, LogoutView, MeView, RefreshView
+from config.health import healthz
 from datasets.views import CatalogView, DatasetView
 from metadata.views import ProposalsView, ProposalView, RejectView, ReviewView, SubmitView, SuggestView
 
@@ -23,4 +25,8 @@ api = [
 ]
 
 admin.site.site_header = "Cliente GeoNode"
-urlpatterns = [path("admin/", admin.site.urls), path("api/v1/", include(api))]
+urlpatterns = [
+    path("healthz/", healthz, name="healthz"),
+    path("admin/", admin.site.urls),
+    path("api/v1/", include(api)),
+]

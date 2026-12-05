@@ -4,6 +4,34 @@
 
 O cliente móvel em `mobile/` usa a API Django em `backend/`. O GeoNode mantém os metadados publicados. O PostgreSQL armazena permissões locais, propostas, decisões, estados de publicação e eventos de uso. Consulte o [planejamento](planning.md) para os critérios de aceite.
 
+### Executar com Docker Compose
+
+Use Docker Engine e o plugin Compose. A configuração reaproveita a rede privada e o volume persistente do modelo em `INSTALACAO_E_CONFIGURACAO.py`. O PostgreSQL fica na rede interna. O backend Django, a migração e o worker compartilham a imagem `cliente-geonode/backend:local`. A migração aguarda o banco e o backend e o worker aguardam a conclusão da migração. [Ordem de inicialização no Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+
+Na raiz do projeto, copie `.env.docker.example` para `.env.docker` e configure `DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD` e `GEONODE_URL`. Use a URL de uma instância GeoNode existente e acessível ao backend. Se o GeoNode estiver publicado no host, use `http://host.docker.internal:PORTA` e reserve outra porta do host para o backend, se necessário. Mantenha `GEONODE_ENABLE_WRITES=0` até a homologação da escrita.
+
+```bash
+cp .env.docker.example .env.docker
+# Preencha os valores no arquivo antes de executar os comandos abaixo.
+docker compose --env-file .env.docker up -d --build
+docker compose --env-file .env.docker ps -a
+docker compose --env-file .env.docker exec backend python manage.py createsuperuser
+curl --fail http://localhost:8000/healthz/
+```
+
+O painel fica em `http://localhost:8000/admin/`. Os logs do backend e do worker podem ser consultados com `docker compose --env-file .env.docker logs -f backend worker`. Os eventos de uso persistem no volume `db_data`. Para reconciliar uma publicação, execute `docker compose --env-file .env.docker exec backend python manage.py publish_proposals --reconcile UUID_DA_PROPOSTA`.
+
+Para também construir e iniciar a imagem `cliente-geonode/expo:local`, use o perfil `mobile`:
+
+```bash
+docker compose --env-file .env.docker --profile mobile up -d --build
+docker compose --env-file .env.docker --profile mobile logs -f expo
+```
+
+Essa imagem fornece o servidor Metro para desenvolvimento. Abra `exp://localhost:8081` no Expo Go compatível com o SDK 54 no simulador iOS. No emulador Android, configure `EXPO_HOSTNAME=10.0.2.2` e `EXPO_PUBLIC_API_URL=http://10.0.2.2:8000/api/v1` e abra `exp://10.0.2.2:8081`. Em um dispositivo físico, use o IP do host nas duas variáveis, inclua esse IP em `DJANGO_ALLOWED_HOSTS` e defina `APP_BIND_IP` com o IP da interface acessível ao dispositivo. Ajuste as URLs se alterar as portas.
+
+A construção baixa as imagens-base e as dependências. Se `backend/uv.lock` ou `mobile/package-lock.json` estiverem presentes, os Dockerfiles respeitam a resolução travada do projeto correspondente. Sem os lockfiles, o build resolve as dependências a partir dos manifestos. Use `docker compose --env-file .env.docker --profile mobile down` para parar os serviços e preservar os dados.
+
 ### Iniciar o backend
 
 Use Python 3.10, [uv](https://docs.astral.sh/uv/getting-started/installation/) e PostgreSQL 14 ou superior. Crie um banco `geonode_client` e um usuário com permissão para criar as tabelas do aplicativo. Abaixo, `createuser` e `createdb` devem ser executados com uma conta autorizada a provisionar o banco.

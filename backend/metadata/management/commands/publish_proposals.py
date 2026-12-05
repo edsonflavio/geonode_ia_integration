@@ -1,4 +1,7 @@
+from time import sleep
+
 from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
 
 from metadata.models import Proposal
 from metadata.services.publication import publish, unresolved_publications
@@ -11,9 +14,11 @@ class Command(BaseCommand):
         individual = parser.add_mutually_exclusive_group()
         individual.add_argument("--reconcile")
         individual.add_argument("--retry-failed")
+        individual.add_argument("--watch", action="store_true")
+        parser.add_argument("--interval", type=int, default=10)
         parser.add_argument("--limit", type=int, default=20)
 
-    def handle(self, *, reconcile, retry_failed, limit, **options):
+    def handle(self, *, reconcile, retry_failed, watch, interval, limit, **options):
         if proposal_id := reconcile or retry_failed:
             try:
                 result = publish(proposal_id, reconcile=bool(reconcile), retry_failed=bool(retry_failed))
@@ -21,8 +26,16 @@ class Command(BaseCommand):
                 raise CommandError("Proposta inválida ou inexistente.") from exc
             self.stdout.write(str(result or "sem alteração"))
             return
-        if limit < 1:
-            raise CommandError("Informe um limite positivo.")
+        if min(limit, interval) < 1:
+            raise CommandError("Informe um limite e um intervalo positivos.")
+        while True:
+            self.process_queue(limit)
+            if not watch:
+                return
+            close_old_connections()
+            sleep(interval)
+
+    def process_queue(self, limit):
         queued = Proposal.objects.filter(publication=Proposal.Publication.QUEUED).exclude(
             dataset_id__in=unresolved_publications().values("dataset_id"),
         )

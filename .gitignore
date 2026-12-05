@@ -9,3 +9,5 @@ dist/
 
 # Metadados Git auxiliares do workspace
 .project-git/
+.env.docker
+backend/staticfiles/

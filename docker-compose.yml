@@ -1,0 +1,105 @@
+name: cliente-geonode
+
+x-backend: &backend
+  image: cliente-geonode/backend:local
+  environment:
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Preencha DJANGO_SECRET_KEY}
+    DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+    POSTGRES_DB: ${POSTGRES_DB:-geonode_client}
+    POSTGRES_USER: ${POSTGRES_USER:-geonode_client}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Preencha POSTGRES_PASSWORD}
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    GEONODE_URL: ${GEONODE_URL:-}
+    GEONODE_API_TOKEN: ${GEONODE_API_TOKEN:-}
+    GEONODE_USERNAME: ${GEONODE_USERNAME:-}
+    GEONODE_PASSWORD: ${GEONODE_PASSWORD:-}
+    GEONODE_ENABLE_WRITES: ${GEONODE_ENABLE_WRITES:-0}
+    GEONODE_CATEGORIES: ${GEONODE_CATEGORIES:-}
+    AI_PROVIDER: ${AI_PROVIDER:-}
+    AI_MODEL: ${AI_MODEL:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  networks:
+    - geonode-network
+
+services:
+  db:
+    image: postgres:14-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-geonode_client}
+      POSTGRES_USER: ${POSTGRES_USER:-geonode_client}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Preencha POSTGRES_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks:
+      - geonode-network
+
+  migrate:
+    <<: *backend
+    pull_policy: never
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${APP_BIND_IP:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/healthz/', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    command: ["python", "manage.py", "publish_proposals", "--watch", "--interval", "${WORKER_INTERVAL:-10}"]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  expo:
+    image: cliente-geonode/expo:local
+    build: ./mobile
+    profiles: ["mobile"]
+    command: ["./node_modules/.bin/expo", "start", "--go", "--host", "lan", "--port", "${EXPO_PORT:-8081}"]
+    environment:
+      EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+      REACT_NATIVE_PACKAGER_HOSTNAME: ${EXPO_HOSTNAME:-localhost}
+    ports:
+      - "${APP_BIND_IP:-127.0.0.1}:${EXPO_PORT:-8081}:${EXPO_PORT:-8081}"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - geonode-network
+
+volumes:
+  db_data:
+
+networks:
+  geonode-network:
