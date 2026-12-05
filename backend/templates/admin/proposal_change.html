@@ -1,0 +1,7 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools-items %}
+{{ block.super }}
+{% if original.decision == "pending" %}
+<li><a href="{% url 'admin:proposal_review' original.pk %}">Revisar proposta</a></li>
+{% endif %}
+{% endblock %}

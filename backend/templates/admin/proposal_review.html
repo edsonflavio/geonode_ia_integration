@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h2>{{ proposal.dataset_title }}</h2>
+{% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
+<h3>Metadados publicados</h3>
+<pre>{{ proposal.original|pprint }}</pre>
+<h3>Alterações propostas</h3>
+<pre>{{ proposal.changes|pprint }}</pre>
+<form method="post">
+  {% csrf_token %}
+  <p><label for="comment">Comentário</label></p>
+  <textarea id="comment" name="comment" maxlength="4000" rows="5"></textarea>
+  <p>
+    <button type="submit" name="decision" value="approved">Aprovar e agendar publicação</button>
+    <button type="submit" name="decision" value="rejected">Rejeitar</button>
+  </p>
+</form>
+{% endblock %}
