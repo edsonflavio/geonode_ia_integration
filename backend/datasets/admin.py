@@ -20,6 +20,6 @@ class GrantForm(forms.ModelForm):
 @admin.register(DatasetGrant)
 class DatasetGrantAdmin(admin.ModelAdmin):
     form = GrantForm
-    list_display = ("dataset_id", "user", "group", "can_edit", "can_review")
-    list_filter = ("can_edit", "can_review")
+    list_display = ("resource_type", "dataset_id", "user", "group", "can_edit", "can_review")
+    list_filter = ("resource_type", "can_edit", "can_review")
     list_display_links = ("dataset_id",)

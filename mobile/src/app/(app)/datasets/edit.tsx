@@ -11,15 +11,23 @@ import { useDataset } from '../../../features/catalog';
 import { MetadataCard } from '../../../features/metadata';
 
 export default function EditScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const dataset = useDataset(id ?? '');
+  const { id, type } = useLocalSearchParams<{ id: string; type?: string }>();
+  const resourceType = type === 'document' || type === 'raster' ? type : 'dataset';
+  const dataset = useDataset(id ?? '', resourceType);
+  if (type && type !== 'dataset' && type !== 'document' && type !== 'raster') {
+    return <Page><Copy>Tipo de recurso inválido.</Copy></Page>;
+  }
   if (!id || !/^\d+$/.test(id)) return <Page><Copy>Conjunto de dados inválido.</Copy></Page>;
   if (!dataset.data && dataset.isPending) return <Page><Busy /></Page>;
   if (!dataset.data) return <Page>
     <ErrorNotice error={dataset.error} />
     <Action label="Recarregar conjunto" onPress={() => void dataset.refetch()} />
   </Page>;
-  return <ProposalEditor key={id} dataset={dataset.data} reload={() => dataset.refetch()} />;
+  return <ProposalEditor
+    key={`${dataset.data.resource_type}:${id}`}
+    dataset={dataset.data}
+    reload={() => dataset.refetch()}
+  />;
 }
 
 function ProposalEditor({ dataset, reload }: {
@@ -39,12 +47,14 @@ function ProposalEditor({ dataset, reload }: {
   const lastAttempt = useRef<{ payload: string; key: string } | undefined>(undefined);
 
   const suggestion = useMutation({
-    mutationFn: () => request<Suggestion>(`/datasets/${source.id}/suggestions/`, { method: 'POST' }),
+    mutationFn: () => request<Suggestion>(
+      `/resources/${source.resource_type}/${source.id}/suggestions/`, { method: 'POST' },
+    ),
     onSuccess: setPreview,
   });
   const submission = useMutation({
     mutationFn: ({ payload, key }: { payload: string; key: string }) =>
-      request<Proposal>(`/datasets/${source.id}/proposals/`, {
+      request<Proposal>(`/resources/${source.resource_type}/${source.id}/proposals/`, {
         method: 'POST',
         body: payload,
         headers: { 'Idempotency-Key': key },
@@ -116,7 +126,9 @@ function ProposalEditor({ dataset, reload }: {
     <ErrorNotice error={suggestion.error} />
     {preview && <Section>
       <MetadataCard title="Sugestão da IA" metadata={preview} />
-      <Copy>Qualidade dos metadados de origem: {preview.quality_score}/100</Copy>
+      <Copy>{preview.quality_score === null
+        ? 'Qualidade dos metadados de origem: indisponível'
+        : `Qualidade dos metadados de origem: ${preview.quality_score}/100`}</Copy>
       <Action label="Usar sugestão no formulário" disabled={disabled} onPress={() => {
         setAbstract(preview.abstract);
         setKeywords(preview.keywords.join('\n'));

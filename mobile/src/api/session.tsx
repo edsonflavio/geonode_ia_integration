@@ -1,11 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 
 import { ApiError, apiFetch } from './client';
 import type { TokenPair } from './types';
 
 const storageKey = 'geonode.refresh.v1';
+
+const tokenStorage = Platform.OS === 'web' ? {
+  getItemAsync: async (key: string) => sessionStorage.getItem(key),
+  setItemAsync: async (key: string, value: string) => { sessionStorage.setItem(key, value); },
+  deleteItemAsync: async (key: string) => { sessionStorage.removeItem(key); },
+} : SecureStore;
 
 type Phase = 'restoring' | 'unavailable' | 'anonymous' | 'authenticated';
 
@@ -18,8 +25,8 @@ function createSession(onPhase: (phase: Phase) => void, clearCache: () => void) 
 
   function save(value: string | null) {
     const operation = storage.then(() => value
-      ? SecureStore.setItemAsync(storageKey, value)
-      : SecureStore.deleteItemAsync(storageKey));
+      ? tokenStorage.setItemAsync(storageKey, value)
+      : tokenStorage.deleteItemAsync(storageKey));
     storage = operation.catch(() => {});
     return operation;
   }
@@ -74,7 +81,7 @@ function createSession(onPhase: (phase: Phase) => void, clearCache: () => void) 
       onPhase('restoring');
       try {
         await storage;
-        const storedToken = await SecureStore.getItemAsync(storageKey);
+        const storedToken = await tokenStorage.getItemAsync(storageKey);
         if (epoch !== generation) return;
         refresh = storedToken;
         if (refresh) await renew();

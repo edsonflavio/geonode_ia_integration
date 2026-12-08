@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from datasets.resources import RESOURCE_TYPE_CHOICES
+
 
 class MetadataSerializer(serializers.Serializer):
     abstract = serializers.CharField(max_length=20000, allow_blank=True)
@@ -12,6 +14,8 @@ class MetadataSerializer(serializers.Serializer):
 class DatasetSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     title = serializers.CharField()
+    resource_type = serializers.ChoiceField(choices=RESOURCE_TYPE_CHOICES, default="dataset")
+    subtype = serializers.CharField(max_length=64, allow_blank=True, allow_null=True, default=None)
     metadata = MetadataSerializer()
     version = serializers.CharField()
     actions = serializers.DictField(child=serializers.BooleanField(), required=False)

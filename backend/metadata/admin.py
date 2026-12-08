@@ -30,8 +30,8 @@ class AuditInline(admin.TabularInline):
 @admin.register(Proposal)
 class ProposalAdmin(admin.ModelAdmin):
     change_form_template = "admin/proposal_change.html"
-    list_display = ("dataset_title", "decision", "publication", "created_at")
-    list_filter = ("decision", "publication")
+    list_display = ("resource_type", "dataset_title", "decision", "publication", "created_at")
+    list_filter = ("resource_type", "decision", "publication")
     readonly_fields = tuple(field.name for field in Proposal._meta.fields)
     inlines = [AuditInline]
     actions = None

@@ -6,6 +6,7 @@ import { FlatList, View } from 'react-native';
 import { useSession } from '../../../api/session';
 import type { ProposalPage } from '../../../api/types';
 import { Action, Busy, Copy, ErrorNotice, Row, listStyle } from '../../../components/ui';
+import { resourceTypeLabel } from '../../../features/catalog';
 import { formatDate, proposalStatus } from '../../../features/proposals';
 
 export default function ProposalsScreen() {
@@ -38,7 +39,7 @@ export default function ProposalsScreen() {
         secondary disabled={proposals.isFetching} onPress={() => void proposals.fetchNextPage()} />
       : null}
     renderItem={({ item }) => <Row title={item.dataset_title}
-      description={`${proposalStatus(item)} · ${formatDate(item.created_at)}`}
+      description={`${resourceTypeLabel(item.resource_type)} · ${proposalStatus(item)} · ${formatDate(item.created_at)}`}
       onPress={() => router.push({ pathname: '/proposals/[id]', params: { id: item.id } })} />}
   />;
 }

@@ -6,7 +6,7 @@ import { FlatList, View } from 'react-native';
 import { useSession } from '../../api/session';
 import type { Identity } from '../../api/types';
 import { Action, Busy, Copy, ErrorNotice, Field, Row, Title, listStyle } from '../../components/ui';
-import { useCatalog } from '../../features/catalog';
+import { resourceTypeLabel, useCatalog } from '../../features/catalog';
 
 export default function CatalogScreen() {
   const router = useRouter();
@@ -31,7 +31,7 @@ export default function CatalogScreen() {
     contentContainerStyle={listStyle.content}
     keyboardShouldPersistTaps="handled"
     data={rows}
-    keyExtractor={item => String(item.id)}
+    keyExtractor={item => `${item.resource_type}:${item.id}`}
     refreshing={catalog.isRefetching}
     onRefresh={() => void catalog.refetch()}
     ListHeaderComponent={<View style={listStyle.header}>
@@ -51,7 +51,14 @@ export default function CatalogScreen() {
       ? <Action label={catalog.isFetchingNextPage ? 'Carregando…' : 'Carregar mais conjuntos'}
         secondary disabled={catalog.isFetching} onPress={() => void catalog.fetchNextPage()} />
       : null}
-    renderItem={({ item }) => <Row title={item.title} description={item.metadata.category ?? undefined}
-      onPress={() => router.push({ pathname: '/datasets/[id]', params: { id: String(item.id) } })} />}
+    renderItem={({ item }) => <Row title={item.title}
+      description={[
+        resourceTypeLabel(item.resource_type),
+        item.metadata.category,
+      ].filter(Boolean).join(' · ')}
+      onPress={() => router.push({
+        pathname: '/datasets/[id]',
+        params: { id: String(item.id), type: item.resource_type },
+      })} />}
   />;
 }

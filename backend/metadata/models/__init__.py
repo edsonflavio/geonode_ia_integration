@@ -2,6 +2,8 @@ import uuid
 
 from django.db import models
 
+from datasets.resources import RESOURCE_TYPE_CHOICES
+
 
 class Proposal(models.Model):
     class Decision(models.TextChoices):
@@ -19,6 +21,7 @@ class Proposal(models.Model):
 
     id = models.UUIDField(default=uuid.uuid4, primary_key=True, editable=False)
     dataset_id = models.PositiveBigIntegerField(db_index=True)
+    resource_type = models.CharField(max_length=16, choices=RESOURCE_TYPE_CHOICES, default="dataset")
     dataset_title = models.CharField(max_length=512)
     author_id = models.PositiveBigIntegerField()
     reviewer_id = models.PositiveBigIntegerField(null=True)

@@ -4,6 +4,8 @@
 
 O cliente móvel em `mobile/` usa a API Django em `backend/`. O GeoNode mantém os metadados publicados. O PostgreSQL armazena permissões locais, propostas, decisões, estados de publicação e eventos de uso. Consulte o [planejamento](planning.md) para os critérios de aceite.
 
+O catálogo do app usa a coleção unificada de recursos GeoNode, incluindo datasets e documentos. Rasters são recursos do tipo dataset e são identificados pelo subtipo quando a API o informa; eles compartilham o endpoint de detalhe e atualização de datasets. Concessões e propostas guardam também o tipo do recurso, para separar documentos de datasets mesmo quando o ID coincidir.
+
 ### Executar com Docker Compose
 
 Use Docker Engine e o plugin Compose. A configuração reaproveita a rede privada e o volume persistente do modelo em `INSTALACAO_E_CONFIGURACAO.py`. O PostgreSQL fica na rede interna. O backend Django, a migração e o worker compartilham a imagem `cliente-geonode/backend:local`. A migração aguarda o banco e o backend e o worker aguardam a conclusão da migração. [Ordem de inicialização no Compose](https://docs.docker.com/compose/how-tos/startup-order/)
@@ -16,10 +18,10 @@ cp .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d --build
 docker compose --env-file .env.docker ps -a
 docker compose --env-file .env.docker exec backend python manage.py createsuperuser
-curl --fail http://localhost:8000/healthz/
+curl --fail http://localhost:8080/healthz/
 ```
 
-O painel fica em `http://localhost:8000/admin/`. Os logs do backend e do worker podem ser consultados com `docker compose --env-file .env.docker logs -f backend worker`. Os eventos de uso persistem no volume `db_data`. Para reconciliar uma publicação, execute `docker compose --env-file .env.docker exec backend python manage.py publish_proposals --reconcile UUID_DA_PROPOSTA`.
+O painel fica em `http://localhost:8080/admin/`. Os logs do backend e do worker podem ser consultados com `docker compose --env-file .env.docker logs -f backend worker`. Os eventos de uso persistem no volume `db_data`. Para reconciliar uma publicação, execute `docker compose --env-file .env.docker exec backend python manage.py publish_proposals --reconcile UUID_DA_PROPOSTA`.
 
 Para também construir e iniciar a imagem `cliente-geonode/expo:local`, use o perfil `mobile`:
 
@@ -28,7 +30,7 @@ docker compose --env-file .env.docker --profile mobile up -d --build
 docker compose --env-file .env.docker --profile mobile logs -f expo
 ```
 
-Essa imagem fornece o servidor Metro para desenvolvimento. Abra `exp://localhost:8081` no Expo Go compatível com o SDK 54 no simulador iOS. No emulador Android, configure `EXPO_HOSTNAME=10.0.2.2` e `EXPO_PUBLIC_API_URL=http://10.0.2.2:8000/api/v1` e abra `exp://10.0.2.2:8081`. Em um dispositivo físico, use o IP do host nas duas variáveis, inclua esse IP em `DJANGO_ALLOWED_HOSTS` e defina `APP_BIND_IP` com o IP da interface acessível ao dispositivo. Ajuste as URLs se alterar as portas.
+Essa imagem fornece o servidor Metro para desenvolvimento. Abra `exp://localhost:8081` no Expo Go compatível com o SDK 54 no simulador iOS. No emulador Android, configure `EXPO_HOSTNAME=10.0.2.2` e `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080/api/v1` e abra `exp://10.0.2.2:8081`. Em um dispositivo físico, use o IP do host nas duas variáveis, inclua esse IP em `DJANGO_ALLOWED_HOSTS` e defina `APP_BIND_IP` com o IP da interface acessível ao dispositivo. Ajuste as URLs se alterar as portas.
 
 A construção baixa as imagens-base e as dependências. Se `backend/uv.lock` ou `mobile/package-lock.json` estiverem presentes, os Dockerfiles respeitam a resolução travada do projeto correspondente. Sem os lockfiles, o build resolve as dependências a partir dos manifestos. Use `docker compose --env-file .env.docker --profile mobile down` para parar os serviços e preservar os dados.
 
@@ -43,7 +45,26 @@ cd backend
 cp .env.example .env
 ```
 
-Preencha `.env` com uma chave Django exclusiva, as credenciais do PostgreSQL e a URL do GeoNode. Configure `GEONODE_API_TOKEN` ou `GEONODE_USERNAME` e `GEONODE_PASSWORD`. Defina `GEONODE_CATEGORIES` com os identificadores de categoria separados por vírgula. Mantenha `GEONODE_ENABLE_WRITES=0` até verificar a escrita em um dataset de teste. Para habilitar sugestões, configure `AI_PROVIDER` como `openai` ou `claude`, indique `AI_MODEL` e defina a chave correspondente.
+Preencha `.env` com uma chave Django exclusiva, as credenciais do PostgreSQL e a URL do GeoNode. Configure `GEONODE_API_TOKEN` ou `GEONODE_USERNAME` e `GEONODE_PASSWORD`. Se quiser restringir a classificação a categorias específicas, defina `GEONODE_CATEGORIES` com os identificadores exatos retornados pela API do GeoNode, separados por vírgula; vazia, a aplicação busca os identificadores disponíveis. Valores inválidos são ignorados e a lista completa do GeoNode é usada. Mantenha `GEONODE_ENABLE_WRITES=0` até verificar a escrita em um dataset de teste. Para habilitar sugestões, configure `AI_PROVIDER` como `openai` ou `claude`, indique `AI_MODEL` e defina a chave correspondente. Para usar um gateway compatível com OpenAI, configure `OPENAI_BASE_URL` (padrão `https://api.openai.com/v1`).
+
+#### Usar o 9Router com Docker
+
+Instale e inicie o 9Router no host, conecte o provedor OpenAI (ou outro provedor) no dashboard e copie a chave de API gerada pelo 9Router. No `.env.docker`, use:
+
+```dotenv
+AI_PROVIDER=openai
+AI_MODEL=oc/nemotron-3.5-lightning-free
+OPENAI_BASE_URL=http://host.docker.internal:20128/v1
+OPENAI_API_KEY=CHAVE_GERADA_PELO_9ROUTER
+```
+
+Configuração validada neste ambiente: o ID `oc/nemotron-3.5-lightning-free` consta na lista de modelos do 9Router, consultada em `http://localhost:20128/api/v1/models`. O endpoint compatível com OpenAI configurado para os containers é `http://host.docker.internal:20128/v1`; dentro do container, não use `localhost`, pois ele apontaria para o próprio container. O Compose já resolve `host.docker.internal` para o host no backend. O serviço 9Router precisa aceitar conexões vindas do Docker; se estiver em outro container, coloque-o na mesma rede Docker e use o nome do serviço no lugar de `host.docker.internal`. Recrie o backend e o worker após alterar as variáveis:
+
+```bash
+docker compose --env-file .env.docker up -d --build --force-recreate backend worker
+```
+
+O endpoint OpenAI-compatible do 9Router é `http://localhost:20128/v1` no host. Use como `AI_MODEL` o identificador listado pelo próprio router. O 9Router não elimina limites de billing da conta OpenAI quando encaminha para a mesma conta; para contornar falta de crédito, conecte e selecione outro provedor/modelo disponível no dashboard.
 
 ```bash
 uv sync
@@ -56,7 +77,7 @@ O `uv sync` prepara `backend/.venv` e resolve as dependências. Use `uv sync --l
 
 ### Configurar acessos e iniciar o app
 
-No painel, atribua os grupos criados pelas migrações. Cadastre uma concessão com o ID GeoNode de cada dataset e o usuário ou grupo que pode consultá-lo. A concessão autoriza o acesso no aplicativo e o GeoNode limita o acesso da conta de serviço. Cadastre concessões após verificar as permissões efetivas no GeoNode e mantenha-as sincronizadas com as revogações na origem. Esta versão aplica a concessão local a cada requisição e usa uma conta de serviço na conexão com o GeoNode. A sincronização automática das permissões por usuário depende da instância de homologação. Para propor alterações, use o grupo `Editor` e uma concessão com permissão de edição. Para revisar no painel, associe o grupo `Curator`, marque o usuário como membro da equipe e habilite a revisão na concessão do dataset. Superusuários e membros da equipe com permissão para visualizar eventos de uso podem consultá-los no painel.
+No painel, atribua os grupos criados pelas migrações. Cadastre uma concessão com o ID GeoNode, o tipo do recurso (dataset, documento ou raster) e o usuário ou grupo que pode consultá-lo. A concessão autoriza o acesso no aplicativo e o GeoNode limita o acesso da conta de serviço. Cadastre concessões após verificar as permissões efetivas no GeoNode e mantenha-as sincronizadas com as revogações na origem. Esta versão aplica a concessão local a cada requisição e usa uma conta de serviço na conexão com o GeoNode. A sincronização automática das permissões por usuário depende da instância de homologação. Para propor alterações, use o grupo `Editor` e uma concessão com permissão de edição. Para revisar no painel, associe o grupo `Curator`, marque o usuário como membro da equipe e habilite a revisão na concessão do recurso. Superusuários têm acesso global aos recursos e podem consultar propostas mesmo sem uma concessão explícita. Superusuários e membros da equipe com permissão para visualizar eventos de uso podem consultá-los no painel.
 
 O app usa Node.js 24 e Expo SDK 54.
 
@@ -66,13 +87,13 @@ cp .env.example .env
 npm install
 ```
 
-Defina `EXPO_PUBLIC_API_URL` no arquivo `mobile/.env`. No emulador Android, use `http://10.0.2.2:8000/api/v1`. No simulador iOS, use `http://127.0.0.1:8000/api/v1`. Em um aparelho físico, use um endereço acessível a partir dele e inclua esse host em `DJANGO_ALLOWED_HOSTS`. Use HTTPS fora do desenvolvimento local. Quando o `package-lock.json` estiver disponível, use `npm ci` para instalar a resolução registrada. Execute `npx expo start` após configurar a URL.
+Defina `EXPO_PUBLIC_API_URL` no arquivo `mobile/.env`. No emulador Android, use `http://10.0.2.2:8000/api/v1`. No simulador iOS, use `http://127.0.0.1:8000/api/v1`. Em um aparelho físico, use um endereço acessível a partir dele e inclua esse host em `DJANGO_ALLOWED_HOSTS`. Use HTTPS fora do desenvolvimento local. Para Expo Web, inclua a origem exata do app em `DJANGO_CORS_ALLOWED_ORIGINS`; o backend permite também o cabeçalho `Idempotency-Key` usado ao enviar propostas. Quando o `package-lock.json` estiver disponível, use `npm ci` para instalar a resolução registrada. Execute `npx expo start` após configurar a URL.
 
 Para gerar os tipos TypeScript, exporte o esquema para `backend/schema.yaml` e execute `npm run generate:api` em `mobile/`.
 
 ### Publicar, reconciliar e verificar eventos
 
-No app, um editor envia a proposta e acompanha a decisão. No painel, um curador abre a proposta e escolhe **Revisar proposta**. Uma aprovação entra na fila. Execute a fila periodicamente em um processo separado, com as mesmas configurações do backend.
+No app, um editor envia a proposta e acompanha a decisão. O botão **Atualizar situação** consulta novamente o estado no servidor e informa o resultado; ele não aprova nem rejeita a proposta. Uma proposta sem decisão permanece **Aguardando revisão** até que um curador a revise. No painel, um curador abre a proposta e escolhe **Revisar proposta**. Uma aprovação entra na fila. Execute a fila periodicamente em um processo separado, com as mesmas configurações do backend.
 
 ```bash
 cd backend

@@ -18,10 +18,11 @@ pytestmark = pytest.mark.django_db
 SOURCE_METADATA = {"abstract": "Resumo atual", "keywords": ["rio"], "category": None}
 
 
-def dataset(dataset_id=10, **metadata_updates):
+def dataset(dataset_id=10, resource_type="dataset", subtype=None, **metadata_updates):
     metadata = SOURCE_METADATA | metadata_updates
     return {
         "id": dataset_id, "title": f"Dataset {dataset_id}",
+        "resource_type": resource_type, "subtype": subtype,
         "metadata": metadata, "version": metadata_version(metadata),
     }
 
@@ -43,7 +44,7 @@ def identities(django_user_model):
 @pytest.fixture
 def geonode(monkeypatch):
     class FakeGeoNode:
-        rows = {10: dataset(), 20: dataset(20)}
+        rows = {("dataset", 10): dataset(), ("dataset", 20): dataset(20)}
         writes = []
         unable_to_list = False
         timeout_after_write = False
@@ -53,15 +54,18 @@ def geonode(monkeypatch):
                 raise IntegrationUnavailable()
             yield from self.rows.values()
 
-        def get(self, dataset_id):
-            return self.rows[dataset_id]
+        def get(self, dataset_id, resource_type="dataset"):
+            return self.rows[(resource_type, dataset_id)]
 
-        def snapshot(self, dataset_id):
-            return self.get(dataset_id), '"etag"'
+        def snapshot(self, dataset_id, resource_type="dataset"):
+            return self.get(dataset_id, resource_type), '"etag"'
 
-        def update(self, dataset_id, changes, etag):
-            self.writes.append((dataset_id, changes, etag))
-            self.rows[dataset_id] = dataset(dataset_id, **(self.rows[dataset_id]["metadata"] | changes))
+        def update(self, dataset_id, changes, etag, resource_type="dataset"):
+            self.writes.append((resource_type, dataset_id, changes, etag))
+            self.rows[(resource_type, dataset_id)] = dataset(
+                dataset_id, resource_type=resource_type,
+                **(self.rows[(resource_type, dataset_id)]["metadata"] | changes),
+            )
             if self.timeout_after_write:
                 raise IntegrationUnavailable()
 
@@ -75,7 +79,9 @@ def geonode(monkeypatch):
 
 
 def event(response):
-    return UsageEvent.objects.get(correlation_id=UUID(response["X-Correlation-ID"]))
+    return UsageEvent.objects.get(
+        correlation_id=UUID(response["X-Correlation-ID"]), source="api",
+    )
 
 
 def submit(client, key, abstract="Resumo proposto"):
@@ -116,7 +122,69 @@ def test_catalog_filters_before_count_and_logs_empty_denied_and_failure(
     response = client.get(reverse("datasets"))
     assert response.status_code == 503
     assert event(response).result == "failed"
-    assert UsageEvent.objects.filter(action="list", resource="dataset").count() == 4
+    assert UsageEvent.objects.filter(action="list", resource="resource").count() == 4
+
+
+def test_document_proposals_use_a_distinct_resource_type(identities, geonode):
+    editor, curator, _ = identities
+    DatasetGrant.objects.create(
+        dataset_id=10, resource_type="document", user=editor, can_edit=True,
+    )
+    DatasetGrant.objects.create(
+        dataset_id=10, resource_type="document", user=curator, can_review=True,
+    )
+    geonode.rows[("document", 10)] = dataset(10, resource_type="document")
+    client = APIClient()
+    client.force_authenticate(editor)
+
+    detail = client.get(reverse("resource", args=["document", 10]))
+    assert detail.status_code == 200
+    assert detail.json()["resource_type"] == "document"
+
+    key = uuid4()
+    response = client.post(
+        reverse("resource-submit", args=["document", 10]),
+        {
+            "source_version": metadata_version(SOURCE_METADATA),
+            "changes": {"abstract": "Resumo do documento"},
+        },
+        format="json", HTTP_IDEMPOTENCY_KEY=str(key),
+    )
+    assert response.status_code == 201
+    assert response.json()["resource_type"] == "document"
+    proposal_id = response.json()["id"]
+    assert Proposal.objects.get(pk=proposal_id).resource_type == "document"
+
+    client.force_authenticate(curator)
+    approval = client.post(reverse("approve", args=[proposal_id]), {}, format="json")
+    assert approval.status_code == 200
+    assert publish(proposal_id) == Proposal.Publication.PUBLISHED
+    assert geonode.writes == [
+        ("document", 10, {"abstract": "Resumo do documento"}, '"etag"'),
+    ]
+
+
+def test_superuser_can_view_own_proposal_without_a_grant(django_user_model):
+    superuser = django_user_model.objects.create_user(
+        username="superuser", is_staff=True, is_superuser=True,
+    )
+    proposal = Proposal.objects.create(
+        dataset_id=615,
+        resource_type="document",
+        dataset_title="Documento",
+        author_id=superuser.pk,
+        idempotency_key=uuid4(),
+        source_version="source-version",
+        original=SOURCE_METADATA,
+        changes={"abstract": "Resumo proposto"},
+    )
+    client = APIClient()
+    client.force_authenticate(superuser)
+
+    response = client.get(reverse("proposal", args=[proposal.pk]))
+
+    assert response.status_code == 200
+    assert response.json()["resource_type"] == "document"
 
 
 def test_submission_atomic_and_replay_is_logged_once_as_create_success(
@@ -192,7 +260,9 @@ def test_publication_reconciles_timeout_without_repeating_remote_write(identitie
     assert Proposal.objects.get(pk=next_proposal_id).publication == "queued"
     assert publish(proposal_id, reconcile=True) == Proposal.Publication.PUBLISHED
     assert publish(next_proposal_id) == Proposal.Publication.CONFLICT
-    assert geonode.writes == [(10, SOURCE_METADATA | {"abstract": "Resumo proposto"}, '"etag"')]
+    assert geonode.writes == [
+        ("dataset", 10, SOURCE_METADATA | {"abstract": "Resumo proposto"}, '"etag"'),
+    ]
     assert Proposal.objects.get(pk=proposal_id).publication == "published"
     updates = UsageEvent.objects.filter(
         source="worker", action="update", resource_id="10",
@@ -256,7 +326,9 @@ def test_admin_grant_crud_records_usage(client, django_user_model):
     client.force_login(administrator)
     prefix = "admin:datasets_datasetgrant"
 
-    response = client.post(reverse(f"{prefix}_add"), {"user": viewer.pk, "dataset_id": 500})
+    response = client.post(reverse(f"{prefix}_add"), {
+        "user": viewer.pk, "dataset_id": 500, "resource_type": "dataset",
+    })
     assert response.status_code == 302
     grant = DatasetGrant.objects.get(dataset_id=500, user=viewer)
 
@@ -264,7 +336,7 @@ def test_admin_grant_crud_records_usage(client, django_user_model):
     assert response.status_code == 200
 
     response = client.post(reverse(f"{prefix}_change", args=[grant.pk]), {
-        "user": viewer.pk, "dataset_id": 500, "can_edit": "on",
+        "user": viewer.pk, "dataset_id": 500, "resource_type": "dataset", "can_edit": "on",
     })
     assert response.status_code == 302
     grant.refresh_from_db()
@@ -329,7 +401,7 @@ def test_publication_detects_external_edit_before_sending_patch(identities, geon
     approval = client.post(reverse("approve", args=[proposal_id]), {}, format="json")
     assert approval.status_code == 200
 
-    geonode.rows[10] = dataset(abstract="Alteração feita diretamente no GeoNode")
+    geonode.rows[("dataset", 10)] = dataset(abstract="Alteração feita diretamente no GeoNode")
     assert publish(proposal_id) == Proposal.Publication.CONFLICT
     assert geonode.writes == []
     assert UsageEvent.objects.filter(

@@ -3,6 +3,12 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useSession } from '../api/session';
 import type { CatalogPage, Dataset } from '../api/types';
 
+export function resourceTypeLabel(resourceType: Dataset['resource_type']) {
+  if (resourceType === 'document') return 'Documento';
+  if (resourceType === 'raster') return 'Raster';
+  return 'Conjunto de dados';
+}
+
 export function useCatalog(search: string) {
   const { request } = useSession();
   return useInfiniteQuery({
@@ -15,12 +21,12 @@ export function useCatalog(search: string) {
   });
 }
 
-export function useDataset(id: string) {
+export function useDataset(id: string, resourceType: Dataset['resource_type'] = 'dataset') {
   const { request } = useSession();
   const enabled = /^\d+$/.test(id);
   return useQuery({
-    queryKey: ['dataset', id],
-    queryFn: ({ signal }) => request<Dataset>(`/datasets/${id}/`, { signal }),
+    queryKey: ['resource', resourceType, id],
+    queryFn: ({ signal }) => request<Dataset>(`/resources/${resourceType}/${id}/`, { signal }),
     enabled,
   });
 }

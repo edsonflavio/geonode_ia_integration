@@ -28,7 +28,7 @@ class ProposalSerializer(serializers.ModelSerializer):
         model = Proposal
         fields = (
             "id", "dataset_id", "dataset_title", "author_id", "reviewer_id", "original", "changes",
-            "source_version", "decision", "publication", "comment", "created_at", "reviewed_at",
+            "resource_type", "source_version", "decision", "publication", "comment", "created_at", "reviewed_at",
         )
 
 
@@ -42,4 +42,4 @@ class ReviewSerializer(serializers.Serializer):
 
 
 class SuggestionSerializer(MetadataSerializer):
-    quality_score = serializers.IntegerField(min_value=0, max_value=100)
+    quality_score = serializers.IntegerField(min_value=0, max_value=100, required=False, allow_null=True)

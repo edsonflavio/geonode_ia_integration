@@ -12,4 +12,4 @@ RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 \
 COPY --chown=node:node . .
 
 EXPOSE 8081
-CMD ["./node_modules/.bin/expo", "start", "--go", "--host", "lan", "--port", "8081"]
+CMD ["./node_modules/.bin/expo", "start", "--host", "lan", "--port", "8081"]

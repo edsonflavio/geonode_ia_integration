@@ -2,6 +2,7 @@ from time import sleep
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
+from django.db.models import Exists, OuterRef
 
 from metadata.models import Proposal
 from metadata.services.publication import publish, unresolved_publications
@@ -36,9 +37,14 @@ class Command(BaseCommand):
             sleep(interval)
 
     def process_queue(self, limit):
-        queued = Proposal.objects.filter(publication=Proposal.Publication.QUEUED).exclude(
-            dataset_id__in=unresolved_publications().values("dataset_id"),
+        unresolved = unresolved_publications().filter(
+            dataset_id=OuterRef("dataset_id"), resource_type=OuterRef("resource_type"),
         )
+        queued = Proposal.objects.filter(
+            publication=Proposal.Publication.QUEUED,
+        ).annotate(
+            has_unresolved=Exists(unresolved),
+        ).filter(has_unresolved=False)
         for pk in list(queued.order_by("created_at").values_list("pk", flat=True)[:limit]):
             result = publish(pk)
             if result:

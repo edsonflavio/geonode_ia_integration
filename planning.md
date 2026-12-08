@@ -139,7 +139,7 @@ Usar Expo com TypeScript, Expo Router para navegação e TanStack Query para dad
 | Catálogo | Buscar e paginar a lista. Apresentar estados de carregamento, lista vazia e indisponibilidade. |
 | Detalhe do dataset | Exibir metadados e as ações que a API autorizou naquele dataset. |
 | Nova proposta | Comparar dados publicados e editados, solicitar sugestão de IA e enviar para revisão. Preservar a edição na tela se a conexão cair. |
-| Minhas propostas e detalhe | Acompanhar a decisão, os comentários e a publicação. Atualizar o estado ao voltar para a tela. |
+| Minhas propostas e detalhe | Acompanhar a decisão, os comentários e a publicação. Atualizar o estado ao voltar para a tela ou por ação manual, mostrando a situação consultada; aguardar a decisão do curador sem alterar a proposta. |
 
 O editor propõe pelo app e o curador revisa no Django Admin. A fila de revisão móvel poderá consumir as mesmas rotas em uma entrega posterior.
 

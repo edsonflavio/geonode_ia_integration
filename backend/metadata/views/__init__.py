@@ -1,3 +1,5 @@
+import logging
+import os
 from uuid import UUID
 
 from django.shortcuts import get_object_or_404
@@ -15,6 +17,24 @@ from metadata.models import Proposal
 from metadata.serializers import ProposalSerializer, ReviewSerializer, SubmissionSerializer, SuggestionSerializer
 from metadata.services.workflow import review, submit, visible_proposals
 from usage.services import LoggedOperation
+
+logger = logging.getLogger(__name__)
+
+
+def suggestion_categories(geonode):
+    available = set(geonode.categories())
+    configured = {
+        value.strip()
+        for value in os.getenv("GEONODE_CATEGORIES", "").split(",")
+        if value.strip()
+    }
+    invalid = configured - available
+    if invalid:
+        logger.warning(
+            "Ignoring GEONODE_CATEGORIES identifiers not available in GeoNode: %s",
+            sorted(invalid),
+        )
+    return configured if configured and not invalid else available
 
 
 class ProposalsView(LoggedOperation, APIView):
@@ -52,8 +72,9 @@ class SubmitView(LoggedOperation, APIView):
 
     @extend_schema(request=SubmissionSerializer, responses={200: ProposalSerializer, 201: ProposalSerializer},
                    parameters=[OpenApiParameter("Idempotency-Key", UUID, "header", required=True)])
-    def post(self, request, pk):
-        access(request.user, pk, "edit")
+    def post(self, request, pk, resource_type="dataset"):
+        self.usage_resource = resource_type
+        access(request.user, pk, "edit", resource_type)
         serializer = SubmissionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         fields = serializer.validated_data
@@ -61,7 +82,10 @@ class SubmitView(LoggedOperation, APIView):
             key = UUID(request.headers.get("Idempotency-Key", ""))
         except ValueError as exc:
             raise ValidationError({"idempotency_key": ["Informe uma chave UUID."]}) from exc
-        proposal, created = submit(request.user, pk, key, correlation=self.correlation_id, **fields)
+        proposal, created = submit(
+            request.user, pk, key, correlation=self.correlation_id,
+            resource_type=resource_type, **fields,
+        )
         self.usage_id = proposal.pk
         if not created:
             self.usage_result = "repeated"
@@ -73,9 +97,12 @@ class SuggestView(LoggedOperation, APIView):
     usage_resource = "suggestion"
 
     @extend_schema(request=None, responses=SuggestionSerializer)
-    def post(self, request, pk):
-        access(request.user, pk, "edit")
-        return Response(suggest(GeoNode().get(pk)))
+    def post(self, request, pk, resource_type="dataset"):
+        self.usage_resource = resource_type
+        access(request.user, pk, "edit", resource_type)
+        geonode = GeoNode()
+        dataset = geonode.get(pk, resource_type)
+        return Response(suggest(dataset, suggestion_categories(geonode)))
 
 
 class ReviewView(LoggedOperation, APIView):
